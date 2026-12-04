@@ -29,6 +29,26 @@ jobs:
             buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}-
             buildozer-${{ runner.os }}-
 
+      - name: Pre-accept Android SDK licenses
+        run: |
+          LICENSES_DIR="$HOME/.buildozer/android/platform/android-sdk/licenses"
+          mkdir -p "$LICENSES_DIR"
+          # Standard Android SDK license hashes used by sdkmanager
+          printf '%s\n' \
+            "24333f8a63b6825ea9c5514f83c2829b004d1fee" \
+            "d56f5187479451eabf01fb78af6dfcb131a6481e" \
+            "24333f8a63b6825ea9c5514f83c2829b004d1fee" \
+            > "$LICENSES_DIR/android-sdk-license"
+          printf '%s\n' \
+            "84831b9409646a918e30573bab4c9c91346d8abd" \
+            > "$LICENSES_DIR/android-sdk-preview-license"
+          printf '%s\n' \
+            "33b6a2b64607f11b759f320ef9dff4ae5c47d97a" \
+            > "$LICENSES_DIR/google-gdk-license"
+          printf '%s\n' \
+            "e9acab5b5fbb560a72cfaeccd470fe9bd82528d" \
+            > "$LICENSES_DIR/android-sdk-arm-dbt-license"
+
       - name: Build APK with Buildozer
         run: |
           mkdir -p "$HOME/.buildozer" .buildozer bin
@@ -37,6 +57,7 @@ jobs:
             --volume "$HOME/.buildozer":/home/user/.buildozer \
             --volume "$PWD":/home/user/hostcwd \
             --workdir /home/user/hostcwd \
+            -e BUILDOZER_WARN_ON_ROOT=0 \
             kivy/buildozer:latest android debug
 
       - name: Upload artifacts
