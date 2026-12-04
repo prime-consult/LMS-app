@@ -302,6 +302,18 @@
                     disabled: True
 
                 TextInput:
+                    id: book_rating
+                    text: "★ —"
+                    size_hint: 1, None
+                    height: self.minimum_height
+                    font_name: "RobotoMono-Regular"
+                    font_size: str(min(Window.height/720*5, Window.width/720*5)) + 'sp'
+                    background_color: (0, 0, 0, 0)
+                    background_disabled_normal: ''
+                    disabled_foreground_color: app.accent_color
+                    disabled: True
+
+                TextInput:
                     id: book_summary
                     text: "Summary"
                     size_hint: 1, None
@@ -353,7 +365,13 @@
         MDBoxLayout:
             spacing: dp(10*Window.height/720)
             id: favorite_area
-            AnchorLayout:
+            HoverFlatButton:
+                id: rate_btn
+                font_size: str(min(Window.height/720*5, Window.width/720*5)) + 'sp'
+                text: "Rate 5★"
+                size_hint: (0.4, 1)
+                on_release:
+                    root.parent.parent.parent.parent.parent.parent.rate_book(root, 5)
             HoverFlatButton:
                 id: favorite_btn
                 font_size: str(min(Window.height/720*5, Window.width/720*5)) + 'sp'
@@ -522,9 +540,7 @@
             bold: True
             pos_hint: {"bottom":1, "right":1}
             text: 'Logout'
-            on_press:
-                root.manager.transition.direction = 'left'
-                root.manager.current = 'LoginMenu'
+            on_press: root.logout()
 
 # Register Menu
 <RegisterMenuScreen>

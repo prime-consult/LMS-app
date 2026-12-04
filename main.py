@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
-# This app made by futuresea-dev
-# Github: https://github.com/futuresea-dev
+# LMS app by prime-consult
+# Github: https://github.com/prime-consult/LMS-app
 # import all module
 import json
 import threading
@@ -31,6 +31,7 @@ with open("main.kv") as kv:
 import os
 tools_path = os.path.dirname(__file__)
 icons_path = os.path.join(tools_path, 'Barare.ttf')
+SESSION_FILE = os.path.join(tools_path, '.lms_session.json')
 
   
 Config.set('kivy', 'default_font', [icons_path])
@@ -39,10 +40,37 @@ Config.set('kivy', 'default_font', [icons_path])
 HOST_URL = 'http://8.12.17.224:8000/'
 ca_file = certifi.where()
 # user login token
-userToken = StringProperty('')
+userToken = ''
 
 # favorite book list
 favList = []
+
+
+def save_session(token, profile=None):
+    payload = {"token": token, "profile": profile or {}}
+    try:
+        with open(SESSION_FILE, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+    except OSError:
+        pass
+
+
+def load_session():
+    try:
+        with open(SESSION_FILE, "r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, json.JSONDecodeError, TypeError):
+        return None
+
+
+def clear_session():
+    global userToken
+    userToken = ''
+    try:
+        if os.path.exists(SESSION_FILE):
+            os.remove(SESSION_FILE)
+    except OSError:
+        pass
 
 
 # Login menu screens class
@@ -76,6 +104,7 @@ class LoginMenuScreen(Screen):
         global userToken
         # set user token
         userToken = response['token']
+        save_session(userToken)
         token = 'jwt ' + response['token']
         headers = {'Content-type': 'application/json',
                    'Accept': 'application/json',
@@ -97,6 +126,7 @@ class LoginMenuScreen(Screen):
         id = response[0]["id"]
         username = response[0]["username"]
         email = response[0]["email"]
+        save_session(userToken, {"id": id, "username": username, "email": email})
         self.manager.get_screen("Profile").ids.profile_txt.text = "[b]Member ID:\n[color=#FF0000]    " + str(
             id) + " [/color]\n\nUsername:[color=#FF0000]\n    " + str(username) + "[/color]\n\nEmail:\n[" \
                                                                                   "color=#FF0000]    " + \
@@ -151,6 +181,7 @@ class MainMenuScreen(Screen):
                 result_widget.ids.book_summary.text = '...'
                 result_widget.description = str(result[4])
                 result_widget.ids.book_price.text = str(result[5])
+                result_widget.ids.book_rating.text = str(result[7])
                 result_widget.link = str(result[3])
                 for fav in favList:
                     if fav['book']['id'] == result[6]:
@@ -238,6 +269,48 @@ class MainMenuScreen(Screen):
     def fail_delete_toast(self, result, response):
         toast('Remove Favorite Failed')
 
+    def rate_book(self, instance, rating=5):
+        global userToken
+        if not userToken:
+            toast("Please login to rate books")
+            return
+        book_id = instance.ids.favorite_area.custom_id
+        headers = {
+            'Content-type': 'application/json',
+            'Accept': 'application/json',
+            'Authorization': 'jwt ' + userToken,
+        }
+        params = json.dumps({'book_id': int(book_id), 'rating': int(rating), 'comment': ''})
+        UrlRequest(
+            HOST_URL + 'api/review/',
+            method='POST',
+            on_success=partial(self.success_rate_toast, instance, rating),
+            on_failure=self.fail_rate_toast,
+            req_body=params,
+            req_headers=headers,
+            ca_file=ca_file,
+        )
+
+    def success_rate_toast(self, instance, rating, result, response):
+        toast(f'Rated {rating}/5')
+        avg = response.get('book', {}).get('average_rating')
+        count = response.get('book', {}).get('review_count')
+        if avg is not None:
+            instance.ids.book_rating.text = f"★ {avg} ({count or 0})"
+        else:
+            instance.ids.book_rating.text = f"★ {rating}.0 (1)"
+
+    def fail_rate_toast(self, result, response):
+        toast('Rating failed')
+
+
+def format_rating(item):
+    avg = item.get('average_rating')
+    count = item.get('review_count') or 0
+    if avg is None:
+        return "★ —"
+    return f"★ {avg} ({count})"
+
 
 class BooksBackend():
     # get book list and filter by name.
@@ -254,6 +327,7 @@ class BooksBackend():
             book_covers = []
             links = []
             prices = []
+            ratings = []
             items = page["results"]
             for i in items:
                 try:
@@ -288,9 +362,10 @@ class BooksBackend():
                         i['price'])
                 except BaseException:
                     prices.append("Not Listed")
+                ratings.append(format_rating(i))
 
             return [[titles[i], authors[i], book_covers[i], links[i],
-                     descriptions[i], prices[i], ids[i]] for i in range(0, len(items))]
+                     descriptions[i], prices[i], ids[i], ratings[i]] for i in range(0, len(items))]
         except Exception as e:
             return None
 
@@ -317,6 +392,7 @@ class FavoriteBackend():
             book_covers = []
             links = []
             prices = []
+            ratings = []
             favList = page
             for i in favList:
                 try:
@@ -351,9 +427,10 @@ class FavoriteBackend():
                         i['book']['price'])
                 except BaseException:
                     prices.append("Not Listed")
+                ratings.append(format_rating(i.get('book') or {}))
 
             return [[titles[i], authors[i], book_covers[i], links[i],
-                     descriptions[i], prices[i], ids[i]] for i in range(0, len(favList))]
+                     descriptions[i], prices[i], ids[i], ratings[i]] for i in range(0, len(favList))]
         except Exception as e:
             favList = []
             return None
@@ -370,7 +447,11 @@ class BookCard(MDGridLayout):
 
 
 class ProfileScreen(Screen):
-    pass
+    def logout(self):
+        clear_session()
+        toast("Logged out")
+        self.manager.transition.direction = 'left'
+        self.manager.current = 'LoginMenu'
 
 
 # Favorite menu screen class
@@ -396,6 +477,7 @@ class FavoriteMenuScreen(Screen):
                 result_widget.ids.book_summary.text = '...'
                 result_widget.description = str(result[4])
                 result_widget.ids.book_price.text = str(result[5])
+                result_widget.ids.book_rating.text = str(result[7]) if len(result) > 7 else "★ —"
                 result_widget.link = str(result[3])
                 result_widget.ids.favorite_btn.text = "Remove"
                 result_widget.ids.favorite_area.custom_id = result[6]
@@ -454,6 +536,40 @@ class FavoriteMenuScreen(Screen):
 
     def fail_delete_toast(self, result, response):
         toast('Remove Favorite Failed')
+
+    def rate_book(self, instance, rating=5):
+        global userToken
+        if not userToken:
+            toast("Please login to rate books")
+            return
+        book_id = instance.ids.favorite_area.custom_id
+        headers = {
+            'Content-type': 'application/json',
+            'Accept': 'application/json',
+            'Authorization': 'jwt ' + userToken,
+        }
+        params = json.dumps({'book_id': int(book_id), 'rating': int(rating), 'comment': ''})
+        UrlRequest(
+            HOST_URL + 'api/review/',
+            method='POST',
+            on_success=partial(self.success_rate_toast, instance, rating),
+            on_failure=self.fail_rate_toast,
+            req_body=params,
+            req_headers=headers,
+            ca_file=ca_file,
+        )
+
+    def success_rate_toast(self, instance, rating, result, response):
+        toast(f'Rated {rating}/5')
+        avg = response.get('book', {}).get('average_rating')
+        count = response.get('book', {}).get('review_count')
+        if avg is not None:
+            instance.ids.book_rating.text = f"★ {avg} ({count or 0})"
+        else:
+            instance.ids.book_rating.text = f"★ {rating}.0 (1)"
+
+    def fail_rate_toast(self, result, response):
+        toast('Rating failed')
 
 # Register Screen Class
 
@@ -551,6 +667,28 @@ class LMSApp(MDApp):
         # Set current screen to Login menu and return root
         self.root.current = 'LoginMenu'
         return self.root
+
+    def on_start(self):
+        global userToken
+        session = load_session()
+        if not session or not session.get("token"):
+            return
+        userToken = session["token"]
+        profile = session.get("profile") or {}
+        if profile:
+            self.ProfileScreen.ids.profile_txt.text = (
+                "[b]Member ID:\n[color=#FF0000]    "
+                + str(profile.get("id", ""))
+                + " [/color]\n\nUsername:[color=#FF0000]\n    "
+                + str(profile.get("username", ""))
+                + "[/color]\n\nEmail:\n[color=#FF0000]    "
+                + str(profile.get("email", ""))
+                + "[/color]\n\n "
+            )
+        toast("Welcome back")
+        self.MainMenuScreen.search("")
+        self.FavoriteMenuScreen.search()
+        self.root.current = 'MainMenu'
 
 
 # run the class
